@@ -1,6 +1,8 @@
 # Explainable Food Recommendation Engine
 **Group Flower** · AIT DSAI 2026 · Ton (st127004) · Sam (st127012)
 
+**Source code:** [GitHub repository](https://github.com/pcismyname/Food_Recommendation_Engine)
+
 > Given a free-text taste query, rank restaurants and show the review sentences that
 > justify each position — with a Thai taste case study on Wongnai.
 
@@ -21,6 +23,12 @@ A user types a natural-language query such as *"I want a cozy bar with a patio"*
 5. **Returns** a ranked list of restaurants, each with the review sentences that justify it.
 
 The live demo runs at **http://localhost:8000** (see [Running the app](#running-the-app)).
+
+### Demo video
+
+[![Demo video](https://img.youtube.com/vi/_ToEcnmHJdw/hqdefault.jpg)](https://www.youtube.com/watch?v=_ToEcnmHJdw)
+
+▶ Watch on YouTube: https://www.youtube.com/watch?v=_ToEcnmHJdw
 
 ---
 
@@ -245,51 +253,68 @@ The frontend talks to the backend via three fetch calls:
 
 ## Running the app
 
-### Step 1 — Install dependencies
+The demo is a Python 3.11 FastAPI application. A fresh clone needs the generated retrieval data described below before the app can show its pre-computed recommendations.
+
+### 1. Clone the repository and install dependencies
 
 ```bash
-pip3 install fastapi uvicorn numpy pandas groq python-dotenv sentence-transformers scikit-learn
+git clone https://github.com/pcismyname/Food_Recommendation_Engine.git
+cd Food_Recommendation_Engine
+python -m venv .venv
 ```
 
-### Step 2 — Set your Groq API key
-
-Create a `.env` file in the project root (already exists if you followed setup):
-
-```
-groq = your_groq_api_key_here
-```
-
-The server reads this automatically at startup. Without it, query rewriting is disabled
-but pre-computed queries still work.
-
-### Step 3 — Build the sentence embeddings (once per machine)
-
-Live inference — and therefore Groq query rewriting — only runs when
-`baselines/cache/sentence/emb_paraphrase-multilingual-mpnet-base-v2_sentence_len256.npy`
-exists. It is gitignored (~740 MB), so build it once:
+Activate the virtual environment, then install the app and data-preparation dependencies:
 
 ```bash
-python3 -m app.build_sentence_embeddings
+# macOS / Linux
+source .venv/bin/activate
+
+# Windows PowerShell: use this instead of the line above
+# .venv\Scripts\Activate.ps1
+
+python -m pip install -r app/requirements.txt -r requirements.txt
 ```
 
-Takes a few minutes on a GPU (much longer on CPU). Without it, the server still starts but
-only the pre-computed queries work.
+### 2. Download the source data
 
-### Step 4 — Start the server
+The datasets and generated caches are excluded from Git. Download the RIRD, M-ABSA, and Wongnai source data with:
 
 ```bash
-# From the project root (Food_Recommendation_Engine/)
-python3 -m uvicorn app.main:app --port 8000
+python datasets/download_datasets.py
 ```
 
-Startup takes **~30–60 seconds** — it loads:
-- `evidence_sentence.csv` (~107 MB, 100 pre-computed queries)
-- Sentence embeddings (~740 MB, for live inference)
-- Bi-encoder + cross-encoder models (~85 MB each)
-- Thai results CSV (24 pre-computed queries)
+### 3. Prepare the recommendation files
 
-When you see `Application startup complete. Uvicorn running on http://127.0.0.1:8000`,
-open **http://localhost:8000** in your browser.
+The demo loads its pre-computed results from files that are not included in a fresh clone:
+
+- **English:** run `baselines/baseline_models_v2_sentence.ipynb` with a GPU runtime (Google Colab is suitable). Download its generated `evidence_sentence.csv` and place it at `baselines/cache/sentence/evidence_sentence.csv`.
+- **Thai:** run `thai/thai_retrieval_10k_colab.ipynb`, download `topk_n10000_s42.csv`, and place it at `thai/results/topk_n10000_s42.csv`.
+
+The app can start without these files, but the corresponding language will have no pre-computed recommendations. See [Reproducing all results](#reproducing-all-results) for the full research workflow.
+
+### 4. (Optional) Enable live English queries
+
+Build the sentence embeddings once. This creates a large, gitignored file (about 740 MB) and requires the RIRD reviews downloaded above:
+
+```bash
+python -m app.build_sentence_embeddings
+```
+
+To enable Groq query rewriting for new English queries, create a `.env` file in the repository root with your key (the app accepts either variable name):
+
+```dotenv
+GROQ_API_KEY=your_groq_api_key_here
+```
+
+Without the embeddings, live inference is disabled. Without a Groq key, live retrieval can still run but query rewriting is disabled. Both are optional for pre-computed queries.
+
+### 5. Start the server
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open **http://localhost:8000** in your browser. The first startup with embeddings may take a few minutes while the app loads its data and downloads the transformer models. Check **http://localhost:8000/api/health** for the API health status.
 
 ### What happens for each query type
 
@@ -305,7 +330,9 @@ The UI shows:
 - **🧠 Live B3** badge + *"Query rewritten: …"* banner for new queries
 - Restaurant cards ranked by score, each with expandable explanation sentences
 
-### With Docker (requires Docker 20.10+ for `docker compose`)
+### With Docker
+
+Before building, make sure the English and Thai result files from step 3 exist. The Dockerfile also copies the RIRD review CSV and Thai label files, so those must be present as well. Sentence embeddings from step 4 are optional. Then run (Docker Compose v2):
 
 ```bash
 docker compose up --build
