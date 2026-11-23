@@ -30,6 +30,99 @@ The live demo runs at **http://localhost:8000** (see [Running the app](#running-
 
 ▶ Watch on YouTube: https://www.youtube.com/watch?v=_ToEcnmHJdw
 
+## Running the app
+
+The demo is a Python 3.11 FastAPI application. A fresh clone needs the generated retrieval data described below before the app can show its pre-computed recommendations.
+
+### 1. Clone the repository and install dependencies
+
+```bash
+git clone https://github.com/pcismyname/Food_Recommendation_Engine.git
+cd Food_Recommendation_Engine
+python -m venv .venv
+```
+
+Activate the virtual environment, then install the app and data-preparation dependencies:
+
+```bash
+# macOS / Linux
+source .venv/bin/activate
+
+# Windows PowerShell: use this instead of the line above
+# .venv\Scripts\Activate.ps1
+
+python -m pip install -r app/requirements.txt -r requirements.txt
+```
+
+### 2. Download the source data
+
+The datasets and generated caches are excluded from Git. Download the RIRD, M-ABSA, and Wongnai source data with:
+
+```bash
+python datasets/download_datasets.py
+```
+
+### 3. Prepare the recommendation files
+
+The demo loads its pre-computed results from files that are not included in a fresh clone:
+
+- **English:** run `baselines/baseline_models_v2_sentence.ipynb` with a GPU runtime (Google Colab is suitable). Download its generated `evidence_sentence.csv` and place it at `baselines/cache/sentence/evidence_sentence.csv`.
+- **Thai:** run `thai/thai_retrieval_10k_colab.ipynb`, download `topk_n10000_s42.csv`, and place it at `thai/results/topk_n10000_s42.csv`.
+
+The app can start without these files, but the corresponding language will have no pre-computed recommendations. See [Reproducing all results](#reproducing-all-results) for the full research workflow.
+
+### 4. (Optional) Enable live English queries
+
+Build the sentence embeddings once. This creates a large, gitignored file (about 740 MB) and requires the RIRD reviews downloaded above:
+
+```bash
+python -m app.build_sentence_embeddings
+```
+
+To enable Groq query rewriting for new English queries, create a `.env` file in the repository root with your key (the app accepts either variable name):
+
+```dotenv
+GROQ_API_KEY=your_groq_api_key_here
+```
+
+Without the embeddings, live inference is disabled. Without a Groq key, live retrieval can still run but query rewriting is disabled. Both are optional for pre-computed queries.
+
+### 5. Start the server
+
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Open **http://localhost:8000** in your browser. The first startup with embeddings may take a few minutes while the app loads its data and downloads the transformer models. Check **http://localhost:8000/api/health** for the API health status.
+
+### What happens for each query type
+
+| Query type | Path | Latency |
+|---|---|---|
+| One of the 100 RIRD queries (exact/case-insensitive match) | Instant pre-computed lookup → no models touched | <1ms |
+| New English query (anything else) | Stage 0: Groq rewrites → Stage 1: bi-encoder → selective Stage 2 CE → Stage 3 aggregate | ~2–4s |
+| One of the 24 Thai queries | Instant pre-computed lookup | <1ms |
+| New Thai query | Not supported (error shown) | — |
+
+The UI shows:
+- **⚡ Pre-computed** badge for instant lookups
+- **🧠 Live B3** badge + *"Query rewritten: …"* banner for new queries
+- Restaurant cards ranked by score, each with expandable explanation sentences
+
+### With Docker
+
+Before building, make sure the English and Thai result files from step 3 exist. The Dockerfile also copies the RIRD review CSV and Thai label files, so those must be present as well. Sentence embeddings from step 4 are optional. Then run (Docker Compose v2):
+
+```bash
+docker compose up --build
+```
+
+### On EC2
+
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full step-by-step guide.
+
+---
+
 ---
 
 ## Full pipeline
@@ -248,99 +341,6 @@ The frontend talks to the backend via three fetch calls:
 - `GET /api/queries?lang=en|th` — loads autocomplete chips on page load
 - `POST /api/query` — submits a query, receives ranked results + explanation sentences
 - `GET /api/health` — liveness check
-
----
-
-## Running the app
-
-The demo is a Python 3.11 FastAPI application. A fresh clone needs the generated retrieval data described below before the app can show its pre-computed recommendations.
-
-### 1. Clone the repository and install dependencies
-
-```bash
-git clone https://github.com/pcismyname/Food_Recommendation_Engine.git
-cd Food_Recommendation_Engine
-python -m venv .venv
-```
-
-Activate the virtual environment, then install the app and data-preparation dependencies:
-
-```bash
-# macOS / Linux
-source .venv/bin/activate
-
-# Windows PowerShell: use this instead of the line above
-# .venv\Scripts\Activate.ps1
-
-python -m pip install -r app/requirements.txt -r requirements.txt
-```
-
-### 2. Download the source data
-
-The datasets and generated caches are excluded from Git. Download the RIRD, M-ABSA, and Wongnai source data with:
-
-```bash
-python datasets/download_datasets.py
-```
-
-### 3. Prepare the recommendation files
-
-The demo loads its pre-computed results from files that are not included in a fresh clone:
-
-- **English:** run `baselines/baseline_models_v2_sentence.ipynb` with a GPU runtime (Google Colab is suitable). Download its generated `evidence_sentence.csv` and place it at `baselines/cache/sentence/evidence_sentence.csv`.
-- **Thai:** run `thai/thai_retrieval_10k_colab.ipynb`, download `topk_n10000_s42.csv`, and place it at `thai/results/topk_n10000_s42.csv`.
-
-The app can start without these files, but the corresponding language will have no pre-computed recommendations. See [Reproducing all results](#reproducing-all-results) for the full research workflow.
-
-### 4. (Optional) Enable live English queries
-
-Build the sentence embeddings once. This creates a large, gitignored file (about 740 MB) and requires the RIRD reviews downloaded above:
-
-```bash
-python -m app.build_sentence_embeddings
-```
-
-To enable Groq query rewriting for new English queries, create a `.env` file in the repository root with your key (the app accepts either variable name):
-
-```dotenv
-GROQ_API_KEY=your_groq_api_key_here
-```
-
-Without the embeddings, live inference is disabled. Without a Groq key, live retrieval can still run but query rewriting is disabled. Both are optional for pre-computed queries.
-
-### 5. Start the server
-
-```bash
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Open **http://localhost:8000** in your browser. The first startup with embeddings may take a few minutes while the app loads its data and downloads the transformer models. Check **http://localhost:8000/api/health** for the API health status.
-
-### What happens for each query type
-
-| Query type | Path | Latency |
-|---|---|---|
-| One of the 100 RIRD queries (exact/case-insensitive match) | Instant pre-computed lookup → no models touched | <1ms |
-| New English query (anything else) | Stage 0: Groq rewrites → Stage 1: bi-encoder → selective Stage 2 CE → Stage 3 aggregate | ~2–4s |
-| One of the 24 Thai queries | Instant pre-computed lookup | <1ms |
-| New Thai query | Not supported (error shown) | — |
-
-The UI shows:
-- **⚡ Pre-computed** badge for instant lookups
-- **🧠 Live B3** badge + *"Query rewritten: …"* banner for new queries
-- Restaurant cards ranked by score, each with expandable explanation sentences
-
-### With Docker
-
-Before building, make sure the English and Thai result files from step 3 exist. The Dockerfile also copies the RIRD review CSV and Thai label files, so those must be present as well. Sentence embeddings from step 4 are optional. Then run (Docker Compose v2):
-
-```bash
-docker compose up --build
-```
-
-### On EC2
-
-See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full step-by-step guide.
 
 ---
 
